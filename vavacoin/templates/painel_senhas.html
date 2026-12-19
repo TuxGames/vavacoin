@@ -12,7 +12,8 @@
           action="{{ url_for('admin.salvar_conta', conta_id=conta.id) }}"
           class="forma-linha">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="saldo" value="{{ conta.saldo }}">
+      {# Sem campo de saldo: aqui só se troca senha. Mandar o saldo de quando
+         a tela abriu desfazia o que a conta ganhou depois. #}
     </form>
     <div class="row row-evt">
       <span class="row-chip" aria-hidden="true">{{ conta.nome_exibicao[0]|upper }}</span>

@@ -55,6 +55,8 @@ def _salvar(painel, conta, **campos):
     """Posta a linha da conta, como o botão Salvar faz."""
     dados = {"nome_usuario": conta.nome_usuario, "senha": "", "motivo": ""}
     dados["saldo"] = str(conta.saldo)
+    # O que a tela mostrou quando abriu, como o campo escondido da linha.
+    dados["saldo_original"] = str(conta.saldo)
     dados.update(campos)
     return painel.post(
         f"/painel/conta/{conta.id}", data=dados, follow_redirects=True

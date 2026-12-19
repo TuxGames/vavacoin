@@ -35,6 +35,19 @@ class Config:
     REMEMBER_COOKIE_HTTPONLY = True
     #: Ligado só em produção: aí a chave padrão vira erro, não aviso.
     EXIGE_SEGREDO_PROPRIO = False
+    #: Ler o endereço de quem chamou no cabeçalho ``X-Real-IP``.
+    #:
+    #: No PythonAnywhere toda requisição chega pelo balanceador deles, e
+    #: ``request.remote_addr`` é o endereço do balanceador — o mesmo para a
+    #: turma inteira. Com isso o limite de taxa do login, que conta por
+    #: endereço, virava um limite **do site**: 15 logins de quem quer que
+    #: fosse em 5 minutos e ninguém mais entrava. O balanceador põe o endereço
+    #: real em ``X-Real-IP`` (é o que a ajuda do PythonAnywhere manda usar).
+    #:
+    #: Desligado fora de produção porque, sem um proxy na frente que
+    #: sobrescreva o cabeçalho, quem chama escreve o que quiser nele.
+    #: ``VAVACOIN_ATRAS_DE_PROXY=1`` liga em qualquer config.
+    CONFIA_X_REAL_IP = os.environ.get("VAVACOIN_ATRAS_DE_PROXY") == "1"
 
 
 class ConfigProducao(Config):
@@ -43,11 +56,14 @@ class ConfigProducao(Config):
     SESSION_COOKIE_SECURE = True
     REMEMBER_COOKIE_SECURE = True
     EXIGE_SEGREDO_PROPRIO = True
+    #: Atrás do balanceador do PythonAnywhere. Ver ``Config.CONFIA_X_REAL_IP``.
+    CONFIA_X_REAL_IP = True
     DEBUG = False
 
 
 class ConfigTeste(Config):
     TESTING = True
+    CONFIA_X_REAL_IP = False
     WTF_CSRF_ENABLED = False
     BCRYPT_ROUNDS = 4
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"

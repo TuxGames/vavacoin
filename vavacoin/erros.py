@@ -129,3 +129,7 @@ class ContaComHistorico(ErroMonetario):
     faz o saldo dela sumir e quebra o invariante de supply. Conta com saldo ou
     com rastro se encerra; apagar é só para a que não explica nada.
     """
+
+
+class TransferenciaJaFeita(ErroMonetario):
+    """A confirmação já virou transferência; o segundo envio não move nada."""

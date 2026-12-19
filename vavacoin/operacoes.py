@@ -25,6 +25,7 @@ from .erros import (
     MotivoObrigatorio,
     SaldoInsuficiente,
     SupplyInsuficiente,
+    TransferenciaJaFeita,
     UsuarioJaResgatou,
     ValorInvalido,
 )
@@ -41,7 +42,14 @@ from .moeda import (
     supply_emitido,
     verificar_conservacao,
 )
-from .modelos import Convite, Usuario, agora, banco_central, registrar_acao
+from .modelos import (
+    Convite,
+    TransferenciaConfirmada,
+    Usuario,
+    agora,
+    banco_central,
+    registrar_acao,
+)
 
 
 def criar_usuario(
@@ -203,6 +211,30 @@ def transferir(origem, destino, valor, motivo=None, sessao=None):
     return mover(
         origem, destino, valor, tipo=TIPO_TRANSFERENCIA, motivo=motivo, sessao=sessao
     )
+
+
+def transferir_uma_vez(origem, destino, valor, token, motivo=None, sessao=None):
+    """A transferência da tela de confirmação: efetiva **uma vez** por token.
+
+    O token é gravado antes de mover, na mesma transação. Se ele já existe, a
+    confirmação já virou dinheiro em outra requisição (toque duplo, botão
+    voltar e reenviar) e nada se move: :class:`TransferenciaJaFeita`.
+    No SQLite, ``BEGIN IMMEDIATE`` faz a segunda requisição esperar a
+    primeira terminar; quando ela lê, o token já está lá.
+    """
+    sessao = sessao or db.session
+    origem_id = origem if isinstance(origem, int) else origem.id
+    with sessao.begin_nested():
+        registro = TransferenciaConfirmada(token=token, usuario_id=origem_id)
+        sessao.add(registro)
+        try:
+            sessao.flush()
+        except IntegrityError as erro:
+            raise TransferenciaJaFeita("essa transferência já foi feita") from erro
+        transacao = transferir(origem, destino, valor, motivo=motivo, sessao=sessao)
+        registro.transacao_id = transacao.id
+        sessao.flush()
+    return transacao
 
 
 def resetar_economia(
@@ -474,6 +506,10 @@ CLASSIFICACAO = {
     ("aviso_do_reino", "autor_id"): RASTRO,
     # Quem respondeu a um pedido registrou uma decisão do reino.
     ("pedido_de_cidadania", "respondido_por_id"): RASTRO,
+    # A confirmação que já virou transferência anda junto com a linha do
+    # ledger dela: quem tem uma tem a outra, e ela é a prova de que aquele
+    # token não move dinheiro de novo.
+    ("transferencia_confirmada", "usuario_id"): RASTRO,
     # --- anexo: só existe por causa da conta ---
     ("convite", "usuario_id"): ANEXO,
     ("cidadania", "usuario_id"): ANEXO,

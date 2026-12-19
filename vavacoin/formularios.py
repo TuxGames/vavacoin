@@ -161,19 +161,40 @@ class FormularioLinhaDaConta(FlaskForm):
         validators=[Optional(), Length(max=50), NOME_USUARIO]
     )
     senha = StringField(validators=[Optional(), Length(max=200)])
-    saldo = StringField(validators=[DataRequired()])
+    #: Opcional: em branco quer dizer "não mexe no saldo". A aba de senhas
+    #: manda sem ele.
+    saldo = StringField(validators=[Optional()])
+    #: O saldo que a tela mostrou quando abriu. É o que separa "o
+    #: administrador mudou o número" de "o número no campo ficou velho".
+    #:
+    #: Sem ele, salvar a linha comparava o campo com o saldo **de agora** e
+    #: ajustava se fossem diferentes — e um ganho no cassino entre abrir a tela
+    #: e clicar em Salvar era desfeito sem ninguém ter pedido. Com ele, o saldo
+    #: só é ajustado quando o campo difere do que a tela mostrou, e só se a
+    #: conta ainda estiver com esse valor.
+    saldo_original = StringField(validators=[Optional()])
     motivo = StringField(validators=[Optional(), Length(max=300)])
     enviar = SubmitField("Salvar")
 
-    def validate_saldo(self, campo):
+    @staticmethod
+    def _decimal(campo):
         """Mesma régua do núcleo: quem decide o que é dinheiro é para_decimal."""
+        texto = (campo.data or "").strip()
+        if not texto:
+            return None
         try:
-            valor = para_decimal(campo.data.strip().replace(",", "."))
+            return para_decimal(texto.replace(",", "."))
         except TypeError as erro:
             raise ValidationError("Valor inválido; use até dois decimais.") from erro
-        if valor < ZERO:
+
+    def validate_saldo(self, campo):
+        valor = self._decimal(campo)
+        if valor is not None and valor < ZERO:
             raise ValidationError("O saldo não pode ficar negativo.")
         campo.decimal = valor
+
+    def validate_saldo_original(self, campo):
+        campo.decimal = self._decimal(campo)
 
 
 class FormularioReset(FlaskForm):
