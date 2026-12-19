@@ -28,7 +28,19 @@ bp = Blueprint("auth", __name__)
 
 
 def _endereco():
-    """De onde veio a tentativa. Chave do limite de taxa."""
+    """De onde veio a tentativa. Chave do limite de taxa.
+
+    Atrás do balanceador do PythonAnywhere, ``remote_addr`` é o balanceador
+    — o mesmo endereço para todo mundo —, e usar ele aqui transformava o
+    limite de taxa em um limite do site inteiro. Por isso, quando a config
+    diz que há um proxy confiável na frente, o endereço vem de ``X-Real-IP``,
+    que o balanceador escreve. Fora disso o cabeçalho é ignorado: sem proxy,
+    quem chama inventa o valor que quiser.
+    """
+    if current_app.config.get("CONFIA_X_REAL_IP"):
+        real = (request.headers.get("X-Real-IP") or "").strip()
+        if real:
+            return real
     return request.remote_addr or "desconhecido"
 
 

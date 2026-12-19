@@ -101,6 +101,10 @@
                    name="saldo" type="number" step="0.01" min="0"
                    value="{{ conta.saldo }}"
                    aria-label="Saldo de {{ conta.nome_usuario }}">
+            {# O que a tela mostrou. O servidor só ajusta quando o campo
+               difere disto — campo intocado não desfaz o que entrou depois. #}
+            <input type="hidden" form="linha-{{ conta.id }}"
+                   name="saldo_original" value="{{ conta.saldo }}">
           </td>
           <td>
             <input class="entrada-linha" form="linha-{{ conta.id }}"

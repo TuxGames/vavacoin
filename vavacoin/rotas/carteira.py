@@ -22,7 +22,7 @@ from flask_login import current_user, login_required
 from ..auditoria import linhas_extrato, resumo_da_conta
 from ..avisos import avisos_pendentes
 from ..dinheiro import para_decimal
-from ..erros import ErroMonetario
+from ..erros import ErroMonetario, TransferenciaJaFeita
 from ..extensoes import db
 from ..formularios import (
     FormularioConfirmacao,
@@ -37,7 +37,7 @@ from ..modelos import (
     buscar_usuario,
     config_ligada,
 )
-from ..operacoes import transferir
+from ..operacoes import transferir_uma_vez
 
 bp = Blueprint("carteira", __name__)
 
@@ -228,13 +228,22 @@ def confirmar():
             return redirect(url_for("carteira.transferir_passo1"))
 
         try:
-            transferir(
+            # Uma vez por token, no banco. Tirar a pendência da sessão logo
+            # abaixo não basta: dois toques rápidos saem com o mesmo cookie,
+            # e cada um acharia a pendência lá.
+            transferir_uma_vez(
                 current_user.id,
                 pendente["destino_id"],
                 para_decimal(pendente["valor"]),
+                pendente["token"],
                 motivo=pendente["motivo"],
             )
             db.session.commit()
+        except TransferenciaJaFeita:
+            db.session.rollback()
+            session.pop(PENDENTE, None)
+            flash("Essa transferência já foi feita.", "ok")
+            return redirect(url_for("carteira.minha_carteira"))
         except ErroMonetario as erro:
             db.session.rollback()
             session.pop(PENDENTE, None)

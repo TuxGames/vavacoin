@@ -28,7 +28,10 @@
   {% endif %}
 
   <hr>
-  <form method="post">
+  {# `data-envio-unico`: o botão trava no primeiro toque (envio-unico.js).
+     Conforto só — quem garante uma transferência por confirmação é o token
+     único no banco. #}
+  <form method="post" data-envio-unico>
     {{ formulario.hidden_tag() }}
     {{ formulario.token(type="hidden") }}
     {{ formulario.enviar(class="btn btn-gold btn-full") }}
@@ -36,4 +39,7 @@
   <hr>
   <a class="link-fim" href="{{ url_for('carteira.transferir_passo1') }}">Cancelar</a>
 </div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ estatico('envio-unico.js') }}" defer></script>
 {% endblock %}

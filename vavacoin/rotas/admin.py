@@ -257,10 +257,32 @@ def salvar_conta(conta_id):
                 raise ValorInvalido("conta de sistema não entra pelo site")
             conta.definir_senha(nova_senha)
 
-        if formulario.saldo.decimal != conta.saldo:
-            ajustar_saldo(
-                conta, formulario.saldo.decimal, motivo, autoridade=current_user
-            )
+        novo_saldo = getattr(formulario.saldo, "decimal", None)
+        mostrado = getattr(formulario.saldo_original, "decimal", None)
+        # O campo de saldo vem sempre preenchido com o que a tela mostrou.
+        # Igual ao mostrado quer dizer que ninguém mexeu nele, e aí o saldo
+        # não é tocado — mesmo que a conta tenha mudado desde então (um ganho
+        # no cassino, uma transferência recebida). Comparar com o saldo de
+        # agora, como era antes, desfazia esse movimento em silêncio.
+        if mostrado is None and novo_saldo == conta.saldo:
+            # Formulário de antes desta correção, com o mesmo número de agora:
+            # nada a ajustar.
+            novo_saldo = None
+        if novo_saldo is not None and novo_saldo != mostrado:
+            if mostrado is None:
+                # Formulário sem o saldo mostrado (tela antiga, em cache): não
+                # há como saber se o número no campo é decisão ou só velho.
+                raise ValorInvalido(
+                    "a tela está desatualizada; recarregue o painel e salve de novo"
+                )
+            if conta.saldo != mostrado:
+                # Mudou entre abrir a tela e salvar. Quem decide o número novo
+                # precisa ver o atual antes, senão o ajuste apaga o que entrou.
+                raise ValorInvalido(
+                    f"o saldo de {conta.nome_usuario} mudou de {mostrado} para "
+                    f"{conta.saldo} VVC desde que a tela abriu; confira e salve de novo"
+                )
+            ajustar_saldo(conta, novo_saldo, motivo, autoridade=current_user)
         db.session.commit()
     except (ErroMonetario, ValueError) as erro:
         db.session.rollback()

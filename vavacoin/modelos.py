@@ -1407,6 +1407,28 @@ class Cobranca(db.Model):
     )
 
 
+class TransferenciaConfirmada(db.Model):
+    """O token de uma tela de confirmação que já virou transferência.
+
+    Existe pelo mesmo motivo da :class:`Distribuicao`. A transferência
+    pendente mora no cookie de sessão, e tirar ela de lá depois de efetivar
+    só barra o clique **seguinte**: dois toques rápidos em Confirmar saem com
+    o mesmo cookie, cada um acha a pendência lá e cada um transfere. O token
+    UNIQUE aqui é gravado na mesma transação do ``mover()``; o segundo POST
+    bate no índice e não move nada.
+    """
+
+    __tablename__ = "transferencia_confirmada"
+
+    id = db.Column(db.Integer, primary_key=True)
+    token = db.Column(db.String(64), unique=True, nullable=False)
+    usuario_id = db.Column(
+        db.Integer, db.ForeignKey("usuario.id"), nullable=False, index=True
+    )
+    transacao_id = db.Column(db.Integer, db.ForeignKey("transacao.id"))
+    criada_em = db.Column(db.DateTime(timezone=True), nullable=False, default=agora)
+
+
 class Distribuicao(db.Model):
     """Um lote de repasse: um clique do operador, N pagamentos.
 

@@ -160,7 +160,7 @@ def test_a_aba_troca_a_senha_de_quem_esqueceu(app, bc, cena):
 
     cliente.post(
         f"/painel/conta/{ana.id}",
-        data={"saldo": str(ana.saldo), "senha": "outra-senha-boa"},
+        data={"senha": "outra-senha-boa"},
         follow_redirects=True,
     )
 
