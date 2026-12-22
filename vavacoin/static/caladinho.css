@@ -351,3 +351,10 @@ select.cal-entrada { appearance: none; -webkit-appearance: none; }
    borda entre os dois, para os dois lerem como uma configuração só. */
 .cal-linha-jogo { border-bottom: none; padding-top: 0; }
 .cal-linha-jogo .cal-rot { font-size: 13px; }
+
+/* ── Jogo justo: hash, semente e a conta para conferir ── */
+.cal-justo { margin: 0 0 12px; font-size: 13px; color: var(--cal-txt-mut); }
+.cal-justo > summary { cursor: pointer; padding: 6px 0; }
+.cal-justo-rotulo { display: block; margin: 10px 0 4px; font-size: 12px; color: var(--cal-txt-mut); }
+.cal-hash { display: block; font-size: 12px; overflow-wrap: anywhere; }
+.cal-receita { overflow-x: auto; font-size: 12px; line-height: 1.5; }

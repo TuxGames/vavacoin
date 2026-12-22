@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from ..erros import ErroMonetario
 from ..extensoes import db
 from ..formularios import FormularioCadastro, FormularioLogin
-from ..limite import limitador_taxa, trava_por_falhas
+from ..limite import limitador_cadastro, limitador_taxa, trava_por_falhas
 from ..nomes import normalizar_nome
 from ..modelos import (
     CHAVE_CADASTRO_ABERTO,
@@ -90,8 +90,8 @@ def login():
         # digitando "joao", que é o que a pessoa faz no celular.
         usuario = buscar_usuario(nome)
 
-        # `is_active` False barra o Banco Central aqui: `login_user` recusa.
-        # A conta dele nem chega a comparar senha, porque senha ele não tem.
+        # Conta sem senha (casa, cofre, Banco Central antes do `senha-bc`)
+        # nunca bate aqui; a encerrada é o `login_user` abaixo que recusa.
         if usuario is None or not usuario.verificar_senha(formulario.senha.data):
             trava_por_falhas.registrar_falha(normalizar_nome(nome))
             # Mensagem única de propósito: dizer "usuário não existe" entrega
@@ -174,6 +174,21 @@ def cadastro(codigo=None):
             return render_template(
                 "cadastro.html", formulario=formulario, aberto=aberto
             ), 400
+
+        # Sem convite na mão, criar conta é de graça para quem chama e custa
+        # um bcrypt para o servidor. Código que não vale conta como tentativa:
+        # senão inventar código seria o jeito de não ser contado.
+        if not digitado or _convite_livre(digitado) is None:
+            espera = limitador_cadastro.registrar(_endereco())
+            if espera:
+                flash(
+                    f"Contas demais criadas daqui. Espere {espera // 60 + 1} "
+                    "minutos ou use um convite.",
+                    "erro",
+                )
+                return render_template(
+                    "cadastro.html", formulario=formulario, aberto=aberto
+                ), 429
 
         try:
             if digitado:

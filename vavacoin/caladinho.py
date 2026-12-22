@@ -33,6 +33,7 @@ from datetime import timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from .constantes import USUARIO_CASSINO
 from .dinheiro import ZERO, para_decimal, quantizar_para_baixo
@@ -59,8 +60,9 @@ from .crash import (
     ganhou as crash_ganhou,
     inicio_da_rodada,
     numero_da_rodada,
-    ponto_de_estouro_da_rodada,
+    estouro_do_segredo,
     premio_maximo as premio_maximo_crash,
+    segredo_da_rodada,
     segundos_de_voo,
     validar_alvo,
     voo_terminou,
@@ -98,9 +100,17 @@ from .modelos import (
     RodadaDados,
     RodadaMines,
     RodadaTorre,
+    SegredoDaVez,
     Transacao,
     Usuario,
     agora,
+)
+from .justo import (
+    TAMANHO_DA_SEMENTE,
+    Sorteio,
+    hash_do_segredo,
+    novo_segredo,
+    receita,
 )
 from .moeda import mover
 from .vantagem import fator_de, vantagem as vantagem_vigente
@@ -386,6 +396,130 @@ def exigir_que_caiba_na_banca(aposta, sessao):
     return maximo
 
 
+# --- jogo justo -------------------------------------------------------------
+#
+# A conta é pura e mora em :mod:`vavacoin.justo`. Aqui é a promessa: qual
+# segredo está prometido a quem, e o momento em que ele pode ser revelado.
+
+
+def _segredo_da_vez(jogador, sessao):
+    """O segredo prometido a esta pessoa, criando se ela ainda não tem."""
+    prometido = sessao.execute(
+        select(SegredoDaVez).where(SegredoDaVez.jogador_id == jogador.id)
+    ).scalar_one_or_none()
+    if prometido is None:
+        prometido = SegredoDaVez(jogador_id=jogador.id, segredo=novo_segredo(), nonce=1)
+        sessao.add(prometido)
+        sessao.flush()
+    return prometido
+
+
+def hash_da_vez(jogador, sessao=None):
+    """O hash que a tela mostra antes da aposta. Não faz ``commit``.
+
+    Chamar de novo devolve o mesmo: recarregar a página não troca a promessa.
+    """
+    return hash_do_segredo(_segredo_da_vez(jogador, sessao or db.session).segredo)
+
+
+def _sortear_da_vez(jogador, semente, hash_visto, sessao):
+    """Gasta o segredo prometido e devolve o sorteio da rodada.
+
+    Só depois de tudo que pode recusar a aposta: se ela cair, o ``rollback``
+    devolve a promessa. ``hash_visto`` é o que a tela mostrou; se não é mais o
+    prometido (outra aba já jogou), a aposta é recusada em vez de rodar com um
+    segredo que a pessoa não viu.
+    """
+    semente = (semente or "").strip()
+    if len(semente) > TAMANHO_DA_SEMENTE:
+        raise ValorInvalido(f"a semente vai até {TAMANHO_DA_SEMENTE} letras")
+
+    prometido = _segredo_da_vez(jogador, sessao)
+    if hash_visto and hash_visto != hash_do_segredo(prometido.segredo):
+        raise ValorInvalido("o hash desta tela já foi usado; aposte de novo")
+
+    sorteio = Sorteio(prometido.segredo, semente, prometido.nonce)
+    prometido.segredo = novo_segredo()
+    prometido.nonce += 1
+    return sorteio
+
+
+def conferir(jogo, rodada):
+    """Refaz a rodada a partir do segredo e compara com o que foi gravado.
+
+    Entrega o segredo, então **só pode ser chamada com rodada encerrada** (ou,
+    no crash, com o voo terminado). Quem garante é a rota.
+    """
+    sorteio = Sorteio(rodada.segredo, getattr(rodada, "semente", None) or "",
+                      getattr(rodada, "nonce", 0))
+    if jogo == "mines":
+        resultado = rodada.casas_com_mina
+        refeito = sorted(sorteio.sample(range(CASAS), rodada.minas_escolhidas))
+        entradas = {"minas": rodada.minas_escolhidas}
+    elif jogo == "torre":
+        resultado = rodada.armadilha_por_andar
+        andares = altura_da_torre(rodada.portas, fator_de(rodada.vantagem))
+        refeito = [sorteio.randrange(rodada.portas) for _ in range(andares)]
+        entradas = {"portas": rodada.portas, "andares": andares}
+    elif jogo == "dados":
+        resultado = rodada.resultado
+        refeito = rolar(sorteio)
+        entradas = {}
+    else:
+        resultado = rodada.ponto_de_estouro
+        refeito = estouro_do_segredo(rodada.segredo, fator_de(rodada.vantagem))
+        entradas = {"vantagem": rodada.vantagem}
+
+    return {
+        "hash": hash_do_segredo(rodada.segredo),
+        "segredo": rodada.segredo,
+        "semente": sorteio.semente,
+        "nonce": sorteio.nonce,
+        "resultado": resultado,
+        "refeito": refeito,
+        "confere": resultado == refeito,
+        "receita": receita(
+            jogo,
+            segredo=rodada.segredo,
+            semente=sorteio.semente,
+            nonce=sorteio.nonce,
+            **entradas,
+        ),
+    }
+
+
+def rodada_para_conferir(jogo, numero, jogador, sessao=None, momento=None):
+    """A rodada, se **já pode ser revelada** a esta pessoa. Senão, ``None``.
+
+    É a tranca da conferência: rodada viva, voo no ar, rodada de outra pessoa
+    e rodada de antes do jogo justo dão todas a mesma resposta.
+    """
+    sessao = sessao or db.session
+    if jogo == "crash":
+        rodada = sessao.execute(
+            select(RodadaCrashCompartilhada).where(
+                RodadaCrashCompartilhada.numero == numero
+            )
+        ).scalar_one_or_none()
+        if rodada is None or not voo_terminou(
+            rodada.numero, rodada.ponto_de_estouro, epoch_de(momento)
+        ):
+            return None
+    else:
+        modelo = {"mines": RodadaMines, "torre": RodadaTorre, "dados": RodadaDados}
+        if jogo not in modelo:
+            return None
+        rodada = sessao.get(modelo[jogo], numero)
+        if (
+            rodada is None
+            or rodada.jogador_id != jogador.id
+            # Dados nasce resolvido e não tem o estado "encerrada".
+            or not getattr(rodada, "encerrada", True)
+        ):
+            return None
+    return rodada if rodada.segredo else None
+
+
 # --- rodada -----------------------------------------------------------------
 
 
@@ -451,12 +585,15 @@ def ultima_rodada(jogador, sessao=None):
     )
 
 
-def criar_rodada(jogador, aposta, minas_escolhidas, sessao=None):
+def criar_rodada(
+    jogador, aposta, minas_escolhidas, sessao=None, semente="", hash_visto=None
+):
     """Começa a rodada e cobra a aposta.
 
     A ordem importa: tudo que pode recusar é conferido **antes** de o dinheiro
-    sair. As minas são sorteadas com ``secrets`` no servidor e ficam guardadas
-    na rodada; não vão para o cliente enquanto ela viver.
+    sair. As minas saem do segredo prometido e da semente da pessoa, no
+    servidor, e ficam guardadas na rodada; não vão para o cliente enquanto ela
+    viver.
     """
     sessao = sessao or db.session
     conta_da_casa = exigir_casa(sessao)
@@ -494,7 +631,8 @@ def criar_rodada(jogador, aposta, minas_escolhidas, sessao=None):
 
     exigir_que_caiba_na_banca(aposta, sessao)
 
-    minas = sorted(secrets.SystemRandom().sample(range(CASAS), minas_escolhidas))
+    sorteio = _sortear_da_vez(jogador, semente, hash_visto, sessao)
+    minas = sorted(sorteio.sample(range(CASAS), minas_escolhidas))
     rodada = RodadaMines(
         jogador_id=jogador.id,
         aposta=aposta,
@@ -505,6 +643,9 @@ def criar_rodada(jogador, aposta, minas_escolhidas, sessao=None):
         minas_escolhidas=minas_escolhidas,
         minas=",".join(str(m) for m in minas),
         reveladas="",
+        segredo=sorteio.segredo,
+        semente=sorteio.semente,
+        nonce=sorteio.nonce,
         estado=RodadaMines.ATIVA,
         multiplicador=para_decimal("1.00"),
         premio=ZERO,
@@ -753,6 +894,8 @@ def visao_da_rodada(rodada):
         "premio": rodada.premio,
         "minas": rodada.casas_com_mina if rodada.encerrada else None,
         "casa_estourada": rodada.casa_estourada,
+        "hash": hash_do_segredo(rodada.segredo) if rodada.segredo else None,
+        "semente": rodada.semente,
     }
 
 
@@ -834,12 +977,12 @@ def rodada_compartilhada(numero, sessao=None):
         return existente
 
     vantagem_da_rodada = vantagem_vigente("crash", sessao)
+    segredo = segredo_da_rodada(segredo_do_crash(sessao), numero)
     rodada = RodadaCrashCompartilhada(
         numero=numero,
         vantagem=vantagem_da_rodada,
-        ponto_de_estouro=ponto_de_estouro_da_rodada(
-            segredo_do_crash(sessao), numero, fator_de(vantagem_da_rodada)
-        ),
+        segredo=segredo,
+        ponto_de_estouro=estouro_do_segredo(segredo, fator_de(vantagem_da_rodada)),
     )
     sessao.add(rodada)
     try:
@@ -1124,6 +1267,8 @@ def historico_crash(jogador, limite=15, sessao=None):
     return list(
         sessao.execute(
             select(RodadaCrash)
+            # A tela lê a rodada compartilhada de cada linha, para o link.
+            .options(joinedload(RodadaCrash.compartilhada))
             .where(
                 RodadaCrash.jogador_id == jogador.id,
                 RodadaCrash.estado != RodadaCrash.ATIVA,
@@ -1223,6 +1368,8 @@ def visao_do_ciclo(sessao=None, momento=None):
         "dobrar": SEGUNDOS_PARA_DOBRAR,
         "teto": TETO_CRASH,
         "vantagem": rodada.vantagem,
+        # O hash pode aparecer desde a janela: é a promessa, não o segredo.
+        "hash": hash_do_segredo(rodada.segredo) if rodada.segredo else None,
         "da_para_apostar": janela_aberta,
         "fase": fase_da_rodada(numero, instante, estouro),
         "estouro": estouro,
@@ -1291,12 +1438,14 @@ def ultima_rodada_torre(jogador, sessao=None):
     )
 
 
-def criar_rodada_torre(jogador, aposta, portas, sessao=None):
+def criar_rodada_torre(
+    jogador, aposta, portas, sessao=None, semente="", hash_visto=None
+):
     """Começa a rodada, sorteia a torre inteira e cobra a aposta.
 
     A ordem importa: tudo que pode recusar é conferido **antes** de o dinheiro
-    sair. As armadilhas são sorteadas aqui, com ``secrets``, uma por andar até
-    o topo, e não vão para o cliente enquanto a rodada viver.
+    sair. As armadilhas saem do segredo prometido e da semente da pessoa, uma
+    por andar até o topo, e não vão para o cliente enquanto a rodada viver.
     """
     sessao = sessao or db.session
     conta_da_casa = exigir_casa(sessao)
@@ -1333,7 +1482,7 @@ def criar_rodada_torre(jogador, aposta, portas, sessao=None):
     exigir_que_caiba_na_banca(aposta, sessao)
 
     vantagem_da_rodada = vantagem_vigente("torre", sessao)
-    sorteio = secrets.SystemRandom()
+    sorteio = _sortear_da_vez(jogador, semente, hash_visto, sessao)
     andares = altura_da_torre(portas, fator_de(vantagem_da_rodada))
     armadilhas = [sorteio.randrange(portas) for _ in range(andares)]
 
@@ -1345,6 +1494,9 @@ def criar_rodada_torre(jogador, aposta, portas, sessao=None):
         portas=portas,
         armadilhas=",".join(str(a) for a in armadilhas),
         escolhas="",
+        segredo=sorteio.segredo,
+        semente=sorteio.semente,
+        nonce=sorteio.nonce,
         estado=RodadaTorre.ATIVA,
         multiplicador=para_decimal("1.00"),
         premio=ZERO,
@@ -1589,6 +1741,8 @@ def visao_da_rodada_torre(rodada):
         "andar_estourado": rodada.andar_estourado,
         "armadilhas": rodada.armadilha_por_andar if rodada.encerrada else None,
         "tabela": tabela_da_torre(rodada.portas, fator_da_rodada),
+        "hash": hash_do_segredo(rodada.segredo) if rodada.segredo else None,
+        "semente": rodada.semente,
     }
 
 
@@ -1604,15 +1758,23 @@ def visao_da_rodada_torre(rodada):
 # dois lançamentos por `mover()`.
 
 
-def jogar_dados(jogador, aposta, sentido, alvo, sessao=None, aleatorio=None):
+def jogar_dados(
+    jogador,
+    aposta,
+    sentido,
+    alvo,
+    sessao=None,
+    aleatorio=None,
+    semente="",
+    hash_visto=None,
+):
     """Cobra, rola e paga, tudo de uma vez. Devolve a rodada já resolvida.
 
     ``aleatorio`` existe para o teste poder fixar a rolagem; em produção é o
-    ``secrets.SystemRandom()``, e o padrão é ele justamente para que esquecer
-    o argumento não vire um dado previsível.
+    sorteio do segredo prometido, e o padrão é ele justamente para que
+    esquecer o argumento não vire um dado previsível.
     """
     sessao = sessao or db.session
-    aleatorio = aleatorio or secrets.SystemRandom()
     conta_da_casa = exigir_casa(sessao, travada=True)
 
     if jogador.eh_conta_de_sistema:
@@ -1653,6 +1815,7 @@ def jogar_dados(jogador, aposta, sentido, alvo, sessao=None, aleatorio=None):
             f"a casa não tem {premio_possivel} VVC agora; procure o dono do cassino"
         )
 
+    aleatorio = aleatorio or _sortear_da_vez(jogador, semente, hash_visto, sessao)
     resultado = rolar(aleatorio)
     venceu = ganhou_nos_dados(sentido, alvo, resultado)
 
@@ -1664,6 +1827,10 @@ def jogar_dados(jogador, aposta, sentido, alvo, sessao=None, aleatorio=None):
         sentido=sentido,
         alvo=alvo,
         resultado=resultado,
+        # O dado viciado dos testes não tem segredo nenhum para guardar.
+        segredo=getattr(aleatorio, "segredo", None),
+        semente=getattr(aleatorio, "semente", None),
+        nonce=getattr(aleatorio, "nonce", None),
         estado=RodadaDados.GANHA if venceu else RodadaDados.PERDIDA,
         multiplicador=fator_pago if venceu else ZERO,
         premio=premio_possivel if venceu else ZERO,
@@ -1743,4 +1910,7 @@ def visao_da_rodada_dados(rodada):
         "resultado": rodada.resultado,
         "multiplicador": rodada.multiplicador,
         "premio": rodada.premio,
+        "encerrada": True,
+        "hash": hash_do_segredo(rodada.segredo) if rodada.segredo else None,
+        "semente": rodada.semente,
     }

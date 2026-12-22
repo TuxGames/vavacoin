@@ -25,12 +25,14 @@ from flask_login import current_user, login_required
 from ..caladinho import (
     aportar,
     casa,
+    conferir,
     criar_rodada,
     criar_rodada_crash,
     criar_rodada_torre,
     abrir_porta,
     expirar_mines_abandonadas,
     expirar_torres_abandonadas,
+    hash_da_vez,
     historico_crash,
     historico_dados,
     historico_torre,
@@ -57,6 +59,7 @@ from ..caladinho import (
     retirar_do_caixa,
     revelar_casa,
     rodada_ativa,
+    rodada_para_conferir,
     ultima_rodada,
     visao_da_rodada,
 )
@@ -165,6 +168,17 @@ def _depois_do_clique(vista, destino, **argumentos):
     if _pediu_parcial():
         return vista()
     return redirect(url_for(destino, **argumentos))
+
+
+def _hash_da_aposta():
+    """O hash que o formulário promete. Grava se a pessoa ainda não tinha um.
+
+    É a única coisa que o GET escreve, e não decide nada: o segredo só vira
+    jogo com a aposta e a semente dela.
+    """
+    prometido = hash_da_vez(current_user)
+    db.session.commit()
+    return prometido
 
 
 def _exigir_jogo_no_ar(jogo):
@@ -416,6 +430,7 @@ def mines():
         aposta_max=limite_de_aposta(),
         caixa=_caixa_visivel(),
         historico=historico(current_user),
+        hash=_hash_da_aposta() if rodada is None else None,
     )
 
 
@@ -427,6 +442,8 @@ def comecar():
             current_user,
             (request.form.get("aposta") or "").strip().replace(",", "."),
             request.form.get("minas"),
+            semente=request.form.get("semente"),
+            hash_visto=request.form.get("hash"),
         )
         db.session.commit()
     except (ErroDeJogo, ErroMonetario) as erro:
@@ -549,6 +566,7 @@ def crash_ciclo():
             "acaba_em": ciclo["acaba_em"] * 1000,
             "dobrar": str(ciclo["dobrar"]),
             "fase": ciclo["fase"],
+            "hash": ciclo["hash"],
             "da_para_apostar": ciclo["da_para_apostar"],
             "estouro": None if ciclo["estouro"] is None else str(ciclo["estouro"]),
             "ultimas": [str(r.ponto_de_estouro) for r in ultimas_rodadas()],
@@ -622,6 +640,7 @@ def torre():
         aposta_max=limite_de_aposta(),
         caixa=_caixa_visivel(),
         historico=historico_torre(current_user),
+        hash=_hash_da_aposta() if rodada is None else None,
     )
 
 
@@ -633,6 +652,8 @@ def torre_comecar():
             current_user,
             (request.form.get("aposta") or "").strip().replace(",", "."),
             request.form.get("portas"),
+            semente=request.form.get("semente"),
+            hash_visto=request.form.get("hash"),
         )
         db.session.commit()
     except (ErroDeJogo, ErroMonetario) as erro:
@@ -727,6 +748,7 @@ def dados():
         aposta_max=limite_de_aposta(),
         caixa=_caixa_visivel(),
         historico=historico_dados(current_user),
+        hash=_hash_da_aposta(),
     )
 
 
@@ -740,6 +762,8 @@ def dados_jogar():
             (request.form.get("aposta") or "").strip().replace(",", "."),
             request.form.get("sentido"),
             request.form.get("alvo"),
+            semente=request.form.get("semente"),
+            hash_visto=request.form.get("hash"),
         )
         db.session.commit()
         rodada_id = rodada.id
@@ -747,3 +771,19 @@ def dados_jogar():
         db.session.rollback()
         flash(str(erro), "erro")
     return _depois_do_clique(dados, "caladinho.dados", rodada=rodada_id)
+
+
+@bp.route("/conferir/<jogo>/<int:numero>")
+def conferir_jogo(jogo, numero):
+    """O segredo revelado de uma rodada encerrada, e a conta para refazê-la.
+
+    ``numero`` é a rodada da própria pessoa; no crash, é o da rodada de todos.
+    Funciona com o jogo fora do ar: prova de rodada passada não depende de o
+    dono manter o jogo ligado.
+    """
+    rodada = rodada_para_conferir(jogo, numero, current_user)
+    if rodada is None:
+        abort(404)
+    return render_template(
+        "conferir.html", jogo=jogo, numero=numero, visao=conferir(jogo, rodada)
+    )

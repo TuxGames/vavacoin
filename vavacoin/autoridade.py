@@ -5,16 +5,21 @@ reset. Não existe outro papel de administrador.
 
 O incômodo disso é conhecido e está registrado no CLAUDE.md: o BC é ao mesmo
 tempo uma conta com dinheiro e o poder administrativo, então **quem entrar
-nele é dono de tudo**. A resposta tem duas metades, e as duas moram no código:
+nele é dono de tudo**. No começo a resposta era ele não autenticar; o dono
+decidiu, de olhos abertos, que o BC entra pelo site e tem god mode. O que
+segura isso hoje:
 
-1. O BC **não autentica**. Não tem senha (o banco recusa que tenha), não é
-   ``is_active``, o ``user_loader`` o descarta e o ``get_id()`` estoura. Não
-   há tela por onde entrar nele.
-2. Os poderes são **pedidos explicitamente**, por :func:`exigir_banco_central`.
+1. **A senha**, com hash, definida só por ``flask senha-bc``. Enquanto ela não
+   existe a conta não entra, e trocá-la derruba toda sessão aberta
+   (``Usuario.get_id``). Valem para ele os mesmos freios de login de todo
+   mundo (:mod:`vavacoin.limite`).
+2. **O rastro**: tudo que ele faz fica no ledger ou no diário do god mode.
+3. Os poderes são **pedidos explicitamente**, por :func:`exigir_banco_central`.
    Não basta conseguir chamar a função: é preciso passar o BC. Assim o poder
    fica visível na assinatura em vez de implícito em quem tem o import.
 
-Na prática isso deixa os poderes só na CLI, que exige acesso ao servidor.
+Os caminhos são dois: o painel (``rotas/admin.py``, que confere ``eh_admin`` a
+cada requisição) e a CLI, que exige acesso ao servidor.
 """
 
 from .erros import SemAutoridade

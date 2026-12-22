@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Conferir — VavaCoin{% endblock %}
+{% block estilos %}
+  <link rel="stylesheet" href="{{ estatico('caladinho.css') }}">
+{% endblock %}
+{% block conteudo %}
+<div class="caladinho">
+  <div class="cal-card">
+    <h1>{{ jogo|capitalize }} #{{ numero }}</h1>
+    <div class="{{ 'cal-ganhou' if visao.confere else 'cal-perdeu' }}">
+      {{ "Confere" if visao.confere else "Não confere" }}
+    </div>
+
+    <div class="cal-justo-rotulo">Hash mostrado antes</div>
+    <code class="cal-hash">{{ visao.hash }}</code>
+    <div class="cal-justo-rotulo">Segredo</div>
+    <code class="cal-hash">{{ visao.segredo }}</code>
+    {% if jogo != "crash" %}
+    <div class="cal-justo-rotulo">Sua semente</div>
+    <code class="cal-hash">{{ visao.semente or "—" }}</code>
+    <div class="cal-justo-rotulo">Nonce</div>
+    <code class="cal-hash">{{ visao.nonce }}</code>
+    {% endif %}
+    <div class="cal-justo-rotulo">Resultado da rodada</div>
+    <code class="cal-hash">{{ visao.resultado }}</code>
+    <div class="cal-justo-rotulo">Resultado da conta</div>
+    <code class="cal-hash">{{ visao.refeito }}</code>
+  </div>
+
+  <div class="cal-card">
+    <h2>Conferir fora do site (Python)</h2>
+    <pre class="cal-receita">{{ visao.receita }}</pre>
+    <a class="cal-btn cal-btn-neutro" href="{{ url_for('caladinho.' ~ jogo) }}">Voltar</a>
+  </div>
+</div>
+{% endblock %}

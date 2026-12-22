@@ -74,6 +74,19 @@
     ocupado = true;
     area.setAttribute("aria-busy", "true");
 
+    /* Jogo justo: se a pessoa não escreveu semente, o navegador sorteia uma.
+       O que importa é ela não vir do servidor, que já prometeu o segredo —
+       por isso é aqui, e não um valor pronto no HTML. */
+    var semente = forma.elements.semente;
+    if (semente && !semente.value && window.crypto) {
+      semente.value = Array.from(
+        window.crypto.getRandomValues(new Uint8Array(8)),
+        function (b) {
+          return ("0" + b.toString(16)).slice(-2);
+        }
+      ).join("");
+    }
+
     /* O botão apertado é um campo como outro qualquer: sem ele, "revelar casa
        7" chegaria sem o 7. O FormData não inclui o submitter sozinho. */
     var dados = new FormData(forma);

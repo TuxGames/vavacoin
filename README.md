@@ -46,6 +46,7 @@ e por `flask auditoria`, na CLI.
 | `/painel/` | god mode do Banco Central: contas editáveis na linha, convites, reset, diário, Caladinho |
 | `/caladinho/` | o cassino |
 | `/caladinho/mines` | mines: rodada ativa ou resultado da última |
+| `/caladinho/conferir/<jogo>/<id>` | a prova de uma rodada encerrada |
 | `/caladinho/casa` | só do dono: caixa, comprometido, livre, lucro, aportar e retirar |
 
 ## Testes
@@ -70,10 +71,17 @@ flask extrato fulano                  # o que entrou e saiu, com saldo em cada l
 flask conservacao                     # confere a massa
 flask auditoria                       # massa + o ledger explica cada saldo (sai 1 se não)
 flask resetar                         # recolhe de todos e redistribui os 50
+flask backup --manter 14              # cópia do banco com data; fica com as 14 últimas
 ```
 
-Estes são os poderes do Banco Central, e é de propósito que só existam aqui:
-exercê-los exige acesso ao servidor.
+O `backup` copia pelo próprio SQLite, então pode rodar com o site no ar, e só
+dá nome de backup ao arquivo que passou no `integrity_check`. Sem `--manter`
+não apaga nada. As cópias vão para `backups/`, dentro do clone e fora do git;
+`--pasta` troca o lugar. Elas moram no mesmo disco do banco: protegem de erro,
+não de perder a conta do PythonAnywhere. Para isso, baixe uma de vez em quando.
+
+Parte disso o Banco Central também faz pelo painel. A senha dele, o backup e a
+auditoria existem só aqui, porque exigem acesso ao servidor.
 
 `conservacao` e `auditoria` respondem coisas diferentes, e a diferença importa.
 A soma continuar 5.000,00 não prova nada sozinha — quem tira de um e põe no
@@ -150,6 +158,21 @@ O que é diferente aqui:
 
 A visibilidade do caixa para os jogadores é um **interruptor no painel do
 Banco Central**, guardado no banco — trocar de ideia não exige deploy.
+
+### Jogo justo
+
+Antes da aposta a tela mostra o SHA-256 de um segredo já sorteado
+(`segredo_da_vez`). A pessoa manda uma semente junto com a aposta; sem uma
+escrita, o navegador sorteia. O resultado sai de
+`HMAC-SHA256(segredo, "semente:nonce:i")` e de mais nada. Quando a rodada
+acaba, `/caladinho/conferir/<jogo>/<id>` revela o segredo, refaz a conta e
+entrega o código Python para refazê-la fora do site.
+
+Vale para mines, torre e dados. No **crash** a rodada é de todos e nasce do
+relógio, então não há semente de ninguém: valem o hash na janela de aposta e o
+segredo depois do voo. Rodada de antes disto não tem o que conferir.
+
+A conta é pura e mora em `vavacoin/justo.py`.
 
 ### A casa tem dono
 
@@ -298,11 +321,12 @@ administrador conserta algo é um alarme que se aprende a ignorar.
 | `vavacoin/auditoria.py` | extrato, estado da economia, reconstrução do ledger |
 | `vavacoin/autoridade.py` | o Banco Central é o único administrador |
 | `vavacoin/rotas/admin.py` | o painel de god mode |
-| `vavacoin/limite.py` | os dois freios do login |
+| `vavacoin/limite.py` | os freios do login e do cadastro |
 | `vavacoin/static/base.css` | o visual, herdado do Benbals |
 | `vavacoin/static/menu.js` | o menu off-canvas do celular — o único JS do projeto |
 | `vavacoin/static/caladinho.css` | o visual do cassino, prefixado `cal-` |
 | `vavacoin/nomes.py` | normalização do nome de usuário (acento e caixa) |
+| `vavacoin/justo.py` | o jogo justo: hash, sorteio e a conta para conferir |
 | `vavacoin/mines.py` | a matemática do mines, pura |
 | `vavacoin/caladinho.py` | o cassino onde ela encosta no ledger |
 | `vavacoin/modelos.py` | `Usuario`, `Convite`, `Transacao` (ledger) |
@@ -333,6 +357,12 @@ administrador conserta algo é um alarme que se aprende a ignorar.
 - **Transferência tem confirmação.** O que executa é o que o servidor guardou
   na sessão e desenhou na tela, não o que voltou no formulário: o confirmado
   não pode divergir do mostrado. A confirmação expira em 10 minutos.
+- **Trocar a senha derruba as sessões abertas** daquela conta: o cookie leva
+  um resumo do hash da senha que a abriu.
+- **Só gente recebe transferência.** Casa, cofre de reino e Banco Central
+  recebem por caminho próprio; a regra mora em `transferir()`, não só na tela.
+- **Freio no cadastro**: 10 contas sem convite por hora por endereço. Convite
+  válido não conta.
 - **Dois freios no login**, e eles fazem coisas diferentes:
   **limite de taxa** (15 tentativas a cada 5 minutos por endereço) protege o
   *servidor* de rajada; **trava por falhas consecutivas** na mesma conta
@@ -436,7 +466,7 @@ Ela derruba o `CHECK` que proibia senha no Banco Central, e o SQLite não tem
 e copiada**. Antes de rodar:
 
 ```bash
-cp vavacoin.sqlite3 vavacoin.sqlite3.bak-$(date +%F)
+.venv/bin/flask backup
 .venv/bin/flask db upgrade
 .venv/bin/flask auditoria      # tem que sair com código 0
 .venv/bin/flask senha-bc       # só então o painel abre
