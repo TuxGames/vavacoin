@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_justo.html" as justo %}
 {% block titulo %}Mines — VavaCoin{% endblock %}
 {% block estilos %}
   <link rel="stylesheet" href="{{ estatico('caladinho.css') }}">
@@ -26,6 +27,8 @@
           <b>{% if rodada.encerrada %}{{ rodada.premio }}{% else %}{{ rodada.premio_atual }}{% endif %}</b> VVC
         </div>
       </div>
+
+      {{ justo.na_rodada("mines", rodada) }}
 
       {% if rodada.encerrada %}
         <a class="cal-btn cal-btn-amarelo" href="{{ url_for('caladinho.mines', nova=1) }}">Jogar de novo</a>
@@ -62,6 +65,7 @@
           {% if caixa is not none %} · Caixa: <b>{{ caixa }}</b> VVC{% endif %}
         </div>
 
+        {{ justo.na_aposta(hash) }}
         <button class="cal-btn cal-btn-verde" type="submit">Começar</button>
       </form>
     {% endif %}
@@ -130,6 +134,7 @@
         <div>{{ r.minas_escolhidas }} minas · {{ r.casas_abertas }} abertas</div>
         <div class="cal-linha-sub">
           {{ r.criada_em.strftime("%d/%m %H:%M") }} · aposta {{ r.aposta }}
+          {% if r.segredo %} · {{ justo.link("mines", r.id) }}{% endif %}
         </div>
       </div>
       <div class="{{ 'cal-ganhou' if r.premio > 0 else 'cal-perdeu' }}">

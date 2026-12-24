@@ -162,6 +162,9 @@ e **roleta**. Fica no site oficial.
   de `(segredo, semente, nonce)`; no fim o segredo é revelado e existe tela para
   conferir. A semente do jogador é a peça que fecha o buraco de verdade — sem
   ela o servidor poderia sortear muitos tabuleiros e escolher o pior.
+  **Existe desde dezembro de 2026** (`vavacoin/justo.py`), e vale também para
+  torre e dados. No crash a rodada é de todos, então são só o hash antes e o
+  segredo depois, sem semente de jogador.
 - Hash prova que o tabuleiro não mudou; **não** prova que o pagamento é justo.
   Por isso a tabela de multiplicadores fica visível na tela.
 - Resultado decidido **no servidor**, nunca no navegador. Rodada resolve **uma
@@ -243,9 +246,10 @@ gênese e executa o reset. Não existe outro papel de administrador.
 Cuidado que vem de erro já cometido no Benbals: o BC é ao mesmo tempo uma conta
 de dinheiro e o poder administrativo. **Quem entrar nele é dono de tudo.** Lá,
 contas de sistema autenticam com senha em texto puro e dá para esvaziar o caixa
-de uma empresa entrando na conta dela. Aqui: senha com hash como qualquer conta,
-e vale considerar que o BC simplesmente **não autentique pela tela** — os
-poderes dele existem por CLI, que exige acesso ao servidor.
+de uma empresa entrando na conta dela. Aqui: senha com hash como qualquer conta.
+Considerou-se o BC não autenticar pela tela; o dono decidiu que ele **entra e
+tem god mode**. A senha se define só por `flask senha-bc`, e trocá-la derruba as
+sessões abertas.
 
 **Projeto novo, sem fork do Benbals.** Reaproveita os conceitos e a disciplina
 do núcleo monetário, não os arquivos.

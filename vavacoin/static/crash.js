@@ -36,6 +36,8 @@
   var desvio = 0; /* relógio do servidor menos o do navegador, em ms */
   var conhecido = {}; /* número da rodada -> ponto de estouro já revelado */
   var pedindo = null; /* rodada cujo estouro está sendo buscado agora */
+  var anunciada = null; /* rodada cuja janela o servidor já anunciou */
+  var hash = null; /* a promessa da rodada anunciada (jogo justo) */
   var ultimas = null; /* a fileira de resultados, como veio do servidor */
   var recarregando = false;
 
@@ -72,6 +74,8 @@
           conhecido[dados.numero] = parseFloat(dados.estouro);
         }
         if (dados.ultimas) ultimas = dados.ultimas;
+        anunciada = dados.numero;
+        hash = dados.hash;
         pedindo = null;
       })
       .catch(function () {
@@ -100,6 +104,15 @@
       pastilha.textContent = valor + "×";
       caixa.appendChild(pastilha);
     });
+  }
+
+  function desenharHash(no, numero) {
+    var lugar = no.querySelector("#crash-hash");
+    /* Página recém-aberta já veio com o hash certo do servidor; na rodada
+       seguinte ele só troca quando a promessa nova chegar. */
+    if (lugar && anunciada === numero && hash && lugar.textContent !== hash) {
+      lugar.textContent = hash;
+    }
   }
 
   function passada() {
@@ -137,8 +150,9 @@
       /* Uma busca já na janela: traz a fileira de resultados atualizada e
          acerta o relógio antes de o avião levantar. O estouro não vem — o
          servidor se recusa —, e é isso que se quer. */
-      if (conhecido[numero] === undefined && pedindo === null) buscar(no, numero);
+      if (anunciada !== numero && pedindo === null) buscar(no, numero);
       desenharUltimas(no);
+      desenharHash(no, numero);
       return;
     }
 

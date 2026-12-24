@@ -320,19 +320,41 @@ class _SorteioDeterministico:
 _BITS = 52
 
 
-def uniforme_da_rodada(segredo, numero):
-    """O ``u`` uniforme em (0, 1] desta rodada, a partir do segredo.
+def segredo_da_rodada(segredo, numero):
+    """O segredo **desta** rodada, derivado do segredo do servidor.
+
+    É ele que se revela depois do voo, para quem quiser refazer a conta: dele
+    não se volta ao segredo do servidor nem se chega ao da rodada seguinte.
 
     HMAC-SHA256 e não um hash simples: com hash puro, quem descobrisse o
     formato da entrada poderia testar segredos candidatos contra um estouro
-    conhecido. O ``+1`` tira o zero do intervalo, porque a fórmula divide
-    por ``u``.
+    conhecido.
     """
     if isinstance(segredo, str):
         segredo = segredo.encode("utf-8")
-    digest = hmac.new(segredo, str(int(numero)).encode("ascii"), hashlib.sha256).digest()
-    bruto = int.from_bytes(digest, "big") >> (256 - _BITS)
-    return (Decimal(bruto) + 1) / Decimal(1 << _BITS)
+    return hmac.new(
+        segredo, str(int(numero)).encode("ascii"), hashlib.sha256
+    ).hexdigest()
+
+
+def _uniforme(segredo_desta):
+    """O ``u`` em (0, 1] que sai do segredo de uma rodada.
+
+    O ``+1`` tira o zero do intervalo, porque a fórmula divide por ``u``.
+    """
+    return (Decimal(int(segredo_desta, 16) >> (256 - _BITS)) + 1) / Decimal(1 << _BITS)
+
+
+def uniforme_da_rodada(segredo, numero):
+    """O ``u`` uniforme em (0, 1] desta rodada, a partir do segredo."""
+    return _uniforme(segredo_da_rodada(segredo, numero))
+
+
+def estouro_do_segredo(segredo_desta, fator):
+    """Onde a curva para, a partir do segredo da rodada — a conta conferível."""
+    return sortear_ponto_de_estouro(
+        fator, _SorteioDeterministico(_uniforme(segredo_desta))
+    )
 
 
 def ponto_de_estouro_da_rodada(segredo, numero, fator):
@@ -342,6 +364,4 @@ def ponto_de_estouro_da_rodada(segredo, numero, fator):
     vantagem: a rodada **congela a sua** quando nasce, senão o dono mexendo no
     painel no meio do voo mudaria o estouro de uma rodada em andamento.
     """
-    return sortear_ponto_de_estouro(
-        fator, _SorteioDeterministico(uniforme_da_rodada(segredo, numero))
-    )
+    return estouro_do_segredo(segredo_da_rodada(segredo, numero), fator)

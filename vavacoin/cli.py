@@ -1,16 +1,22 @@
 """Comandos de linha de comando.
 
-Aqui moram os poderes do Banco Central. Não é acaso: o BC não autentica por
-tela, então a única forma de exercer o que ele pode é ter acesso ao servidor.
-Cada comando privilegiado busca o BC e o passa explicitamente para a operação.
+Os poderes do Banco Central que exigem acesso ao servidor. Boa parte deles
+também está no painel; a senha do BC, o backup e a auditoria, só aqui. Cada
+comando privilegiado busca o BC e o passa explicitamente para a operação.
 
 Abrir o banco na mão continua sendo o que não se faz — é o começo do caminho
 que fez saldo sumir no Benbals.
 """
 
+import os
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
 import click
 from flask.cli import with_appcontext
 
+from .config import RAIZ
 from .auditoria import auditar, linhas_extrato
 from .autoridade import exigir_banco_central
 from .constantes import SUPPLY_INICIAL, SUPPLY_MAXIMO
@@ -434,7 +440,62 @@ def comando_resetar():
     click.echo(f"Reset concluído para {quantos} participantes. Soma: {soma_saldos()}")
 
 
+@click.command("backup")
+@click.option(
+    "--pasta",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=RAIZ / "backups",
+    show_default=True,
+    help="Onde guardar a cópia.",
+)
+@click.option(
+    "--manter",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Apaga as cópias mais antigas e fica com esta quantidade.",
+)
+@with_appcontext
+def comando_backup(pasta, manter):
+    """Copia o banco para um arquivo com data, sem parar o site.
+
+    Usa o backup do próprio SQLite, e não ``cp``: copiar o arquivo enquanto
+    alguém escreve pode levar meia transação junto. A cópia só ganha o nome
+    definitivo depois de o ``integrity_check`` passar, então arquivo com nome
+    de backup é sempre backup inteiro.
+
+    Fica legível só para quem é dono do arquivo: lá dentro tem conta, saldo e
+    hash de senha de gente. Sem ``--manter`` nada é apagado.
+    """
+    banco = db.engine.url.database
+    if db.engine.dialect.name != "sqlite" or not banco or banco == ":memory:":
+        raise click.ClickException("o backup é só para SQLite em arquivo")
+
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / f"vavacoin-{datetime.now():%Y%m%d-%H%M%S}.sqlite3"
+    parcial = destino.with_suffix(".parcial")
+    os.close(os.open(parcial, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600))
+    origem, copia = sqlite3.connect(banco), sqlite3.connect(parcial)
+    try:
+        origem.backup(copia)
+        estado = copia.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        copia.close()
+        origem.close()
+    if estado != "ok":
+        parcial.unlink()
+        raise click.ClickException(f"a cópia saiu com defeito: {estado}")
+    parcial.replace(destino)
+    click.echo(f"Backup: {destino}")
+
+    if manter:
+        # A data está no nome, então ordem alfabética é ordem de idade.
+        for antigo in sorted(pasta.glob("vavacoin-*.sqlite3"))[:-manter]:
+            antigo.unlink()
+            click.echo(f"Apagado: {antigo.name}")
+
+
 def registrar_comandos(app):
+    app.cli.add_command(comando_backup)
     app.cli.add_command(comando_genese)
     app.cli.add_command(comando_senha_bc)
     app.cli.add_command(comando_criar_cassino)

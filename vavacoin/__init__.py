@@ -160,6 +160,15 @@ def criar_app(config=Config):
         # CLAUDE.md. O que o protege agora não é a porta fechada, é a senha
         # (por CLI, com hash), o freio de tentativas e o rastro de tudo que
         # ele faz.
-        return db.session.get(modelos.Usuario, int(id_usuario))
+        #
+        # O cookie traz a conta e a marca da senha que a abriu (ver
+        # `Usuario.get_id`): se a senha mudou desde então, ninguém entra.
+        numero = id_usuario.partition("-")[0]
+        if not numero.isdecimal():
+            return None
+        usuario = db.session.get(modelos.Usuario, int(numero))
+        if usuario is None or usuario.get_id() != id_usuario:
+            return None
+        return usuario
 
     return app

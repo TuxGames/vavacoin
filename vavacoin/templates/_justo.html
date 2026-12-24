@@ -1,0 +1,34 @@
+{# O jogo justo nas telas. O segredo em si só aparece em `conferir.html`, que
+   o servidor só entrega de rodada encerrada. #}
+
+{# Dentro do formulário de aposta: o hash prometido e a semente da pessoa. O
+   hash volta no POST para o servidor recusar se a promessa já foi gasta por
+   outra aba, em vez de usar outro segredo calado. #}
+{% macro na_aposta(hash) %}
+<input type="hidden" name="hash" value="{{ hash }}">
+<details class="cal-justo">
+  <summary>Jogo justo</summary>
+  <div class="cal-justo-rotulo">Hash da próxima rodada</div>
+  <code class="cal-hash">{{ hash }}</code>
+  <label class="cal-justo-rotulo" for="semente">Sua semente</label>
+  <input class="cal-entrada" id="semente" name="semente" maxlength="64"
+         autocomplete="off" placeholder="escreva qualquer coisa">
+</details>
+{% endmacro %}
+
+{% macro na_rodada(jogo, rodada) %}
+{% if rodada.hash %}
+<details class="cal-justo">
+  <summary>Jogo justo</summary>
+  <div class="cal-justo-rotulo">Hash da rodada</div>
+  <code class="cal-hash">{{ rodada.hash }}</code>
+  <div class="cal-justo-rotulo">Sua semente</div>
+  <code class="cal-hash">{{ rodada.semente or "—" }}</code>
+  {% if rodada.encerrada %}{{ link(jogo, rodada.id) }}{% endif %}
+</details>
+{% endif %}
+{% endmacro %}
+
+{% macro link(jogo, numero) %}
+<a href="{{ url_for('caladinho.conferir_jogo', jogo=jogo, numero=numero) }}">conferir</a>
+{% endmacro %}

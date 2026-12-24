@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_justo.html" as justo %}
 {% block titulo %}Crash — VavaCoin{% endblock %}
 {% block estilos %}
   <link rel="stylesheet" href="{{ estatico('caladinho.css') }}">
@@ -90,6 +91,13 @@
     </div>
     <div class="cal-crash-relogio" id="crash-relogio">#{{ ciclo.numero }}</div>
 
+    {# Só o hash: o segredo desta rodada aparece no "conferir", depois do voo. #}
+    <details class="cal-justo">
+      <summary>Jogo justo</summary>
+      <div class="cal-justo-rotulo">Hash da rodada</div>
+      <code class="cal-hash" id="crash-hash">{{ ciclo.hash or "—" }}</code>
+    </details>
+
     <div class="cal-crash-ultimas" id="crash-ultimas">
       {% for r in ultimas %}
       <span class="cal-pastilha {{ 'cal-pastilha-alta' if r.ponto_de_estouro >= 2 else 'cal-pastilha-baixa' }}">{{ r.ponto_de_estouro }}×</span>
@@ -105,7 +113,7 @@
       <div class="cal-linha">
         <div>
           <div>{{ r.aposta }} VVC · alvo {{ r.alvo }}×</div>
-          <div class="cal-linha-sub">estourou em {{ r.ponto_de_estouro }}×</div>
+          <div class="cal-linha-sub">estourou em {{ r.ponto_de_estouro }}×{% if r.compartilhada and r.compartilhada.segredo %} · {{ justo.link("crash", r.compartilhada.numero) }}{% endif %}</div>
         </div>
         <div class="{{ 'cal-ganhou' if r.premio > 0 else 'cal-perdeu' }}">
           {{ '+' if r.premio > 0 else '−' }}{{ r.premio if r.premio > 0 else r.aposta }}

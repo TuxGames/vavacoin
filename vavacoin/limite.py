@@ -1,6 +1,6 @@
-"""Freios do login.
+"""Freios do login e do cadastro.
 
-São **dois**, e fazem coisas diferentes — confundir os dois é como uma senha
+No login são **dois**, e fazem coisas diferentes — confundir os dois é como uma senha
 fraca cai:
 
 - **Limite de taxa** (:class:`LimitadorDeTaxa`): quantas tentativas saem de um
@@ -42,6 +42,16 @@ ESPERA_INICIAL = 30
 #: Teto da espera. Uma hora já torna o chute inviável sem trancar a pessoa
 #: para sempre por causa de uma tarde de dedo errado.
 ESPERA_MAXIMA = 3600
+
+
+#: Quantas contas um mesmo endereço cria **sem convite** por hora.
+#:
+#: O cadastro nasce aberto por decisão do dono, e era a única porta do site
+#: sem freio nenhum: um laço criava conta até encher o banco, com um bcrypt
+#: por volta segurando o worker único. Convite válido não passa por aqui — é
+#: por ele que a sala inteira entra de uma vez pelo mesmo wi-fi.
+LIMITE_DE_CADASTRO = 10
+JANELA_DE_CADASTRO = 3600
 
 
 class LimitadorDeTaxa:
@@ -145,11 +155,15 @@ class TravaPorFalhas:
 #: Freia rajada de um mesmo endereço.
 limitador_taxa = LimitadorDeTaxa()
 
+#: Freia criação de conta em série por quem não tem convite.
+limitador_cadastro = LimitadorDeTaxa(LIMITE_DE_CADASTRO, JANELA_DE_CADASTRO)
+
 #: Protege a conta de chute paciente.
 trava_por_falhas = TravaPorFalhas()
 
 
 def limpar_tudo():
-    """Zera os dois freios. Existe para os testes não contaminarem uns aos outros."""
+    """Zera os freios. Existe para os testes não contaminarem uns aos outros."""
     limitador_taxa.limpar()
+    limitador_cadastro.limpar()
     trava_por_falhas.limpar()

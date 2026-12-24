@@ -78,7 +78,7 @@ def test_banco_central_sem_senha_ainda_nao_entra(app, bc):
 
 def test_banco_central_com_senha_e_is_active_e_tem_id(app, bc_com_senha):
     assert bc_com_senha.is_active is True
-    assert bc_com_senha.get_id() == str(bc_com_senha.id)
+    assert bc_com_senha.get_id().startswith(f"{bc_com_senha.id}-")
 
 
 def test_login_user_aceita_o_banco_central(app, bc_com_senha):
@@ -89,7 +89,7 @@ def test_login_user_aceita_o_banco_central(app, bc_com_senha):
 def test_user_loader_devolve_o_banco_central(app, bc_com_senha):
     carregar = app.login_manager._user_callback
     with app.test_request_context():
-        assert carregar(str(bc_com_senha.id)).id == bc_com_senha.id
+        assert carregar(bc_com_senha.get_id()).id == bc_com_senha.id
 
 
 def test_saldo_negativo_continua_barrado_pelo_banco(app, bc):

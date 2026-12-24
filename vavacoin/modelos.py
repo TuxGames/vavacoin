@@ -5,6 +5,7 @@ autoriza uma pessoa a entrar (``Convite``) e o registro imutável de todo
 centavo que se moveu (``Transacao``).
 """
 
+import hashlib
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -29,6 +30,16 @@ def _custo_bcrypt():
     if has_app_context():
         return current_app.config.get("BCRYPT_ROUNDS", 12)
     return 12
+
+
+def _senha_para_o_bcrypt(senha):
+    """Os 72 primeiros bytes, que é tudo que o bcrypt lê.
+
+    Até a versão 4 a biblioteca cortava sozinha; a 5 estoura ``ValueError``, e
+    uma senha comprida virava erro 500 no cadastro e no login. Cortar aqui dá
+    o mesmo hash de sempre nas duas.
+    """
+    return senha.encode("utf-8")[:72]
 
 
 def agora():
@@ -166,14 +177,28 @@ class Usuario(db.Model, UserMixin):
         e todo movimento no ledger com o ator anotado).
         """
         self.senha_hash = bcrypt.hashpw(
-            senha.encode("utf-8"), bcrypt.gensalt(_custo_bcrypt())
+            _senha_para_o_bcrypt(senha), bcrypt.gensalt(_custo_bcrypt())
         ).decode("utf-8")
 
     def verificar_senha(self, senha):
         """Confere a senha. Conta sem hash (Banco Central) nunca autentica."""
         if not self.senha_hash:
             return False
-        return bcrypt.checkpw(senha.encode("utf-8"), self.senha_hash.encode("utf-8"))
+        return bcrypt.checkpw(
+            _senha_para_o_bcrypt(senha), self.senha_hash.encode("utf-8")
+        )
+
+    def get_id(self):
+        """O que vai no cookie de sessão: a conta **e** a senha que a abriu.
+
+        Só com o número da conta, trocar a senha não expulsava ninguém: quem
+        já estava dentro continuava dentro. A marca é um resumo do hash da
+        senha, então senha nova é marca nova e todo cookie antigo deixa de
+        valer — sem tabela de sessões para manter. Quem confere é o
+        ``user_loader``.
+        """
+        marca = hashlib.sha256((self.senha_hash or "").encode("utf-8")).hexdigest()
+        return f"{self.id}-{marca[:16]}"
 
     @property
     def encerrada(self):
@@ -550,6 +575,26 @@ def definir_config(chave, ligada, sessao=None):
     return registro
 
 
+class SegredoDaVez(db.Model):
+    """O segredo já prometido para a próxima rodada desta pessoa.
+
+    Uma linha por pessoa, dividida entre mines, torre e dados. O hash dela
+    está na tela antes da aposta; a aposta gasta o segredo, que vai para a
+    rodada, e outro nasce no lugar. **O segredo desta tabela nunca sai do
+    servidor** — só o da rodada, e só depois que ela acaba.
+    """
+
+    __tablename__ = "segredo_da_vez"
+
+    id = db.Column(db.Integer, primary_key=True)
+    jogador_id = db.Column(
+        db.Integer, db.ForeignKey("usuario.id"), unique=True, nullable=False
+    )
+    segredo = db.Column(db.String(64), nullable=False)
+    #: O número da próxima rodada desta pessoa. Só cresce.
+    nonce = db.Column(db.Integer, nullable=False, default=1)
+
+
 class RodadaMines(db.Model):
     """Uma rodada de mines. É a fonte da verdade do servidor.
 
@@ -598,6 +643,13 @@ class RodadaMines(db.Model):
     minas = db.Column(db.String(120), nullable=False)
     #: Casas seguras já abertas, em CSV.
     reveladas = db.Column(db.String(120), nullable=False, default="")
+
+    #: As três entradas do sorteio (ver :mod:`vavacoin.justo`). Nulas nas
+    #: rodadas de antes do jogo justo. ``segredo`` é SEGREDO DO SERVIDOR
+    #: enquanto a rodada vive; até lá só o hash dele aparece.
+    segredo = db.Column(db.String(64), nullable=True)
+    semente = db.Column(db.String(64), nullable=True)
+    nonce = db.Column(db.Integer, nullable=True)
 
     estado = db.Column(db.String(12), nullable=False, default=ATIVA, index=True)
     #: A casa que estourou. Serve para a tela marcar a mina em que a pessoa
@@ -722,6 +774,11 @@ class RodadaCrashCompartilhada(db.Model):
     vantagem = db.Column(Dinheiro, nullable=False)
     #: Onde a curva para. SEGREDO DO SERVIDOR até a janela de aposta fechar.
     ponto_de_estouro = db.Column(Dinheiro, nullable=False)
+    #: O segredo desta rodada, de onde o estouro sai. O hash dele aparece
+    #: desde a janela de aposta; ele, só depois do voo. Guardado, e não
+    #: derivado de novo na hora de conferir, para a prova não depender de o
+    #: segredo do servidor ainda ser o mesmo. Nulo nas rodadas antigas.
+    segredo = db.Column(db.String(64), nullable=True)
     criada_em = db.Column(db.DateTime(timezone=True), nullable=False, default=agora)
 
     __table_args__ = (
@@ -922,6 +979,13 @@ class RodadaTorre(db.Model):
     #: As portas abertas pela pessoa, na ordem. O tamanho é o andar atual.
     escolhas = db.Column(db.String(200), nullable=False, default="")
 
+    #: As três entradas do sorteio (ver :mod:`vavacoin.justo`). Nulas nas
+    #: rodadas de antes do jogo justo. ``segredo`` é SEGREDO DO SERVIDOR
+    #: enquanto a rodada vive; até lá só o hash dele aparece.
+    segredo = db.Column(db.String(64), nullable=True)
+    semente = db.Column(db.String(64), nullable=True)
+    nonce = db.Column(db.Integer, nullable=True)
+
     estado = db.Column(db.String(12), nullable=False, default=ATIVA, index=True)
     #: Em que andar a pessoa pisou na armadilha. Serve para a tela marcar o
     #: andar que estourou e para responder "onde foi que eu errei?" depois.
@@ -1043,6 +1107,11 @@ class RodadaDados(db.Model):
     alvo = db.Column(db.Integer, nullable=False)
     #: O que o servidor rolou, de 1 a 100.
     resultado = db.Column(db.Integer, nullable=False)
+    #: As três entradas do sorteio (ver :mod:`vavacoin.justo`). Nulas nas
+    #: rodadas de antes do jogo justo.
+    segredo = db.Column(db.String(64), nullable=True)
+    semente = db.Column(db.String(64), nullable=True)
+    nonce = db.Column(db.Integer, nullable=True)
 
     estado = db.Column(db.String(8), nullable=False, index=True)
     multiplicador = db.Column(Dinheiro, nullable=False, default=ZERO)

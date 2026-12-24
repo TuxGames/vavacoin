@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_justo.html" as justo %}
 {% block titulo %}Dados — VavaCoin{% endblock %}
 {% block estilos %}
   <link rel="stylesheet" href="{{ estatico('caladinho.css') }}">
@@ -33,6 +34,7 @@
                inputmode="numeric" step="1"
                min="{{ alvo_min }}" max="{{ alvo_max }}" value="{{ alvo }}" required>
       </div>
+      {{ justo.na_aposta(hash) }}
       <button type="submit" class="cal-btn cal-btn-verde">Rolar</button>
     </form>
 
@@ -59,6 +61,7 @@
         <div>Prêmio:
           <b class="{{ 'cal-ganhou' if rodada.ganhou else 'cal-perdeu' }}">{{ rodada.premio }}</b> VVC</div>
       </div>
+      {{ justo.na_rodada("dados", rodada) }}
     {% else %}
       <div class="cal-dado">
         <span class="cal-dado-numero">?</span>
@@ -93,7 +96,7 @@
       <div class="cal-linha">
         <div>
           <div>{{ r.aposta }} VVC · {{ r.sentido }} que {{ r.alvo }}</div>
-          <div class="cal-linha-sub">saiu {{ r.resultado }} · {{ r.multiplicador }}×</div>
+          <div class="cal-linha-sub">saiu {{ r.resultado }} · {{ r.multiplicador }}×{% if r.segredo %} · {{ justo.link("dados", r.id) }}{% endif %}</div>
         </div>
         <div class="{{ 'cal-ganhou' if r.ganhou else 'cal-perdeu' }}">
           {{ '+' if r.ganhou else '−' }}{{ r.premio if r.ganhou else r.aposta }}

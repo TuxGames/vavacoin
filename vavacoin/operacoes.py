@@ -207,7 +207,17 @@ def transferir(origem, destino, valor, motivo=None, sessao=None):
     Existe porque a moeda paga coisa da vida real (explicar uma questão, o
     lugar na fila) e o site só registra. É um apelido fino de ``mover()``,
     para que nenhuma camada de cima precise escolher o ``tipo``.
+
+    **Entre pessoas** é regra daqui, e não só da tela: a casa, os cofres e o
+    Banco Central recebem por caminho próprio (aporte, imposto, ajuste), e
+    dinheiro mandado para eles por engano não tem quem devolva. A conta
+    encerrada entra na mesma recusa porque pode ter sido encerrada entre
+    revisar e confirmar.
     """
+    sessao = sessao or db.session
+    conta = destino if isinstance(destino, Usuario) else sessao.get(Usuario, destino)
+    if conta is not None and (conta.eh_conta_de_sistema or conta.encerrada):
+        raise ValorInvalido("essa conta não recebe transferência")
     return mover(
         origem, destino, valor, tipo=TIPO_TRANSFERENCIA, motivo=motivo, sessao=sessao
     )
@@ -516,6 +526,8 @@ CLASSIFICACAO = {
     ("pedido_de_cidadania", "usuario_id"): ANEXO,
     ("pedido_de_cidadania", "criado_por_id"): ANEXO,
     ("aviso_visto", "usuario_id"): ANEXO,
+    # Promessa de uma rodada que ainda não existe: não explica nada.
+    ("segredo_da_vez", "jogador_id"): ANEXO,
     # --- papel: recusado antes de chegar aqui ---
     ("usuario", "dono_id"): PAPEL,
     ("reino", "cofre_id"): PAPEL,
